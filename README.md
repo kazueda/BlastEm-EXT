@@ -1,4 +1,4 @@
-# MDブラウザ Web版 fix17 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
+# MDブラウザ Web版 fix18 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
 
 公式Web版BlastEm（https://www.retrodev.com/blastem/web/1.0.0/）と同じ
 上流ソース（1.0.1-pre、v1.0.0の15リビジョン先）と、公式の
@@ -304,3 +304,26 @@ ROM（stage2-fix10）・wasmはfix16と同一で、変わるのは
 したい場合は同梱 `cors-proxy-worker.js` を自分の
 Cloudflare Workersに置き、そのURLをプロキシ欄の先頭に
 追加してください。
+
+
+## ページの説明文を削除（fix18）
+
+公開ページの上部に表示されていた説明文
+（「BlastEm 1.0.0 Web + MDブラウザ (fix16)」以下の、
+ROMの読み込み方法・save.sram・キーボード割当などの案内）と、
+下部の版ごとの追加説明（fix11〜fix17の注記）を
+`index.html` から削除しました。ROM選択・save.sram選択の
+UIもあわせて外しています（同梱ROM
+`md-browser-stage2-fix10.rom` が自動で起動するため不要です。
+メニューを出したい場合はURL末尾に `?menu=1`）。
+
+残しているのはエミュレータ画面、CORSプロキシ欄、
+「画像を表示」チェック、ブリッジログ、および末尾の
+ライセンス表記だけです。
+
+ROM（stage2-fix10）・ブリッジ（V17）・wasmはfix17と
+同一で、変わるのは `index.html`（キャッシュ回避のため
+`?v=fix18`）とこのREADMEだけです。GitHub Pagesへは
+`index.html` の上書きだけで反映できます。Ctrl+F5で
+再読み込みし、説明文が消えて自動起動することと、
+右上 `LINK:EXT V17` を確認してください。

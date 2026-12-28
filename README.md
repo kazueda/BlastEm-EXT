@@ -1,6 +1,6 @@
 # BlastEm-EXT
 
-公式Web版BlastEm（https://www.retrodev.com/blastem/web/1.0.0/）の拡張ポートにインターネットブリッジを接続したものです。
+公式Web版BlastEm（https://www.retrodev.com/blastem/web/1.0.0/）　の拡張ポートにインターネットブリッジを接続したものです。
 
 ## オリジナルからの変更（最小拡張）
 

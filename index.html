@@ -1,4 +1,4 @@
-<!doctypehtml><html lang=en-us><head><meta charset=utf-8><meta content="text/html; charset=utf-8"http-equiv=Content-Type><title>BlastEm 1.0.0 Web + MDブラウザ — メガドライブエミュレータ</title><style>body{font-family:arial;margin:0;padding:none}.emscripten{padding-right:0;margin-left:auto;margin-right:auto;display:block}div.emscripten{text-align:center}div.emscripten_border{border:1px solid #000}canvas.emscripten{border:0 none;background-color:#000}#emscripten_logo{display:inline-block;margin:0;padding:6px;width:265px}.spinner{height:30px;width:30px;margin:0;margin-top:20px;margin-left:20px;display:inline-block;vertical-align:top;-webkit-animation:rotation .8s linear infinite;-moz-animation:rotation .8s linear infinite;-o-animation:rotation .8s linear infinite;animation:rotation .8s linear infinite;border-left:5px solid #ebebeb;border-right:5px solid #ebebeb;border-bottom:5px solid #ebebeb;border-top:5px solid #787878;border-radius:100%;background-color:#bdd72e}@-webkit-keyframes rotation{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}@-moz-keyframes rotation{from{-moz-transform:rotate(0)}to{-moz-transform:rotate(360deg)}}@-o-keyframes rotation{from{-o-transform:rotate(0)}to{-o-transform:rotate(360deg)}}@keyframes rotation{from{transform:rotate(0)}to{transform:rotate(360deg)}}#status{display:inline-block;vertical-align:top;margin-top:30px;margin-left:20px;font-weight:700;color:#787878}#progress{height:20px;width:300px}#controls{display:inline-block;float:right;vertical-align:top;margin-top:30px;margin-right:20px}#output{width:100%;height:200px;margin:0 auto;margin-top:10px;border-left:0;border-right:0px;padding-left:0;padding-right:0;display:block;background-color:#000;color:#fff;font-family:'Lucida Console',Monaco,monospace;outline:0}</style></head><body>
+<!doctypehtml><html lang=en-us><head><meta charset=utf-8><meta content="text/html; charset=utf-8"http-equiv=Content-Type><title>MD Browser</title><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0"><style>body{font-family:arial;margin:0;padding:none}.emscripten{padding-right:0;margin-left:auto;margin-right:auto;display:block}div.emscripten{text-align:center}div.emscripten_border{border:1px solid #000}canvas.emscripten{border:0 none;background-color:#000}#emscripten_logo{display:inline-block;margin:0;padding:6px;width:265px}.spinner{height:30px;width:30px;margin:0;margin-top:20px;margin-left:20px;display:inline-block;vertical-align:top;-webkit-animation:rotation .8s linear infinite;-moz-animation:rotation .8s linear infinite;-o-animation:rotation .8s linear infinite;animation:rotation .8s linear infinite;border-left:5px solid #ebebeb;border-right:5px solid #ebebeb;border-bottom:5px solid #ebebeb;border-top:5px solid #787878;border-radius:100%;background-color:#bdd72e}@-webkit-keyframes rotation{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}@-moz-keyframes rotation{from{-moz-transform:rotate(0)}to{-moz-transform:rotate(360deg)}}@-o-keyframes rotation{from{-o-transform:rotate(0)}to{-o-transform:rotate(360deg)}}@keyframes rotation{from{transform:rotate(0)}to{transform:rotate(360deg)}}#status{display:inline-block;vertical-align:top;margin-top:30px;margin-left:20px;font-weight:700;color:#787878}#progress{height:20px;width:300px}#controls{display:inline-block;float:right;vertical-align:top;margin-top:30px;margin-right:20px}#output{width:100%;height:200px;margin:0 auto;margin-top:10px;border-left:0;border-right:0px;padding-left:0;padding-right:0;display:block;background-color:#000;color:#fff;font-family:'Lucida Console',Monaco,monospace;outline:0}</style></head><body>
     <script>
       function mkdirs(path) {
         var parts = path.split('/');
@@ -10,7 +10,7 @@
         }
       }
     </script>
-<div class=spinner id=spinner></div><div class=emscripten id=status>Downloading...</div><span id=controls><span><input type=checkbox id=resize>Resize canvas</span> <span><input type=checkbox id=pointerLock checked>Lock/hide mouse pointer    </span><span><input type=button onclick='Module.requestFullscreen(document.getElementById("pointerLock").checked,document.getElementById("resize").checked)'value=Fullscreen></span></span><div class=emscripten><progress hidden id=progress max=100 value=0></progress></div><div class=emscripten_border><canvas class=emscripten id=canvas oncontextmenu=event.preventDefault() tabindex=-1></canvas></div><textarea id=output rows=8></textarea><script>var statusElement=document.getElementById("status"),progressElement=document.getElementById("progress"),spinnerElement=document.getElementById("spinner"),canvasElement=document.getElementById("canvas"),outputElement=document.getElementById("output");outputElement&&(outputElement.value=""),canvasElement.addEventListener("webglcontextlost",e=>{alert("WebGL context lost. You will need to reload the page."),e.preventDefault()},!1);var setStatus=e=>{if(setStatus.last||(setStatus.last={time:Date.now(),text:""}),e!==setStatus.last.text){var t=e.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/),n=Date.now();t&&n-setStatus.last.time<30||(setStatus.last.time=n,setStatus.last.text=e,t?(e=t[1],progressElement.value=100*parseInt(t[2]),progressElement.max=100*parseInt(t[4]),progressElement.hidden=!1,spinnerElement.hidden=!1):(progressElement.value=null,progressElement.max=null,progressElement.hidden=!0,e||(spinnerElement.style.display="none")),statusElement.innerHTML=e)}},Module={print(...e){if(console.log(...e),outputElement){var t=e.join(" ");outputElement.value+=t+"\n",outputElement.scrollTop=outputElement.scrollHeight}},canvas:canvasElement,setStatus:setStatus,totalDependencies:0,monitorRunDependencies(e){this.totalDependencies=Math.max(this.totalDependencies,e),setStatus(e?"Preparing... ("+(this.totalDependencies-e)+"/"+this.totalDependencies+")":"All downloads complete.")}};setStatus("Downloading..."),window.onerror=window.onunhandledrejection=()=>{setStatus("Exception thrown, see JavaScript console"),spinnerElement.style.display="none",setStatus=e=>{e&&console.error("[post-exception status] "+e)}}</script><script>
+<div class=spinner id=spinner></div><div class=emscripten id=status>Downloading...</div><span id=controls><span><input type=checkbox id=resize>Resize canvas</span> <span><input type=checkbox id=pointerLock checked>Lock/hide mouse pointer    </span><span><input type=button onclick='Module.requestFullscreen(document.getElementById("pointerLock").checked,document.getElementById("resize").checked)'value=Fullscreen></span></span><div class=emscripten><progress hidden id=progress max=100 value=0></progress></div><div class=emscripten_border><canvas class=emscripten id=canvas oncontextmenu=event.preventDefault() tabindex=-1></canvas></div><textarea id=output rows=8 style="display:none"></textarea><script>var statusElement=document.getElementById("status"),progressElement=document.getElementById("progress"),spinnerElement=document.getElementById("spinner"),canvasElement=document.getElementById("canvas"),outputElement=document.getElementById("output");outputElement&&(outputElement.value=""),canvasElement.addEventListener("webglcontextlost",e=>{alert("WebGL context lost. You will need to reload the page."),e.preventDefault()},!1);var setStatus=e=>{if(setStatus.last||(setStatus.last={time:Date.now(),text:""}),e!==setStatus.last.text){var t=e.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/),n=Date.now();t&&n-setStatus.last.time<30||(setStatus.last.time=n,setStatus.last.text=e,t?(e=t[1],progressElement.value=100*parseInt(t[2]),progressElement.max=100*parseInt(t[4]),progressElement.hidden=!1,spinnerElement.hidden=!1):(progressElement.value=null,progressElement.max=null,progressElement.hidden=!0,e||(spinnerElement.style.display="none")),statusElement.innerHTML=e)}},Module={print(...e){if(console.log(...e),outputElement){var t=e.join(" ");outputElement.value+=t+"\n",outputElement.scrollTop=outputElement.scrollHeight}},canvas:canvasElement,setStatus:setStatus,totalDependencies:0,monitorRunDependencies(e){this.totalDependencies=Math.max(this.totalDependencies,e),setStatus(e?"Preparing... ("+(this.totalDependencies-e)+"/"+this.totalDependencies+")":"All downloads complete.")}};setStatus("Downloading..."),window.onerror=window.onunhandledrejection=()=>{setStatus("Exception thrown, see JavaScript console"),spinnerElement.style.display="none",setStatus=e=>{e&&console.error("[post-exception status] "+e)}}</script><script>
       try {
         var ab = localStorage.getItem('blastem062_autoboot');
         if (ab && /md-browser-stage2-fix[0-9]\.rom/.test(ab)) {
@@ -21,8 +21,8 @@
           Module['arguments'] = [ab];
         }
       } catch (e) {}
-      Module['locateFile'] = function(path) { return path + '?v=fix18'; };
-      // fix16-18: blastem.wasm (30,888,410 B) exceeds GitHub's 25 MB
+      Module['locateFile'] = function(path) { return path + '?v=fix19'; };
+      // fix16-19: blastem.wasm (30,888,410 B) exceeds GitHub's 25 MB
       // web-upload limit, so it ships gzip-compressed as
       // blastem.wasm.gz (2,442,904 B) and is decompressed here.
       // If a static host already decompresses .gz responses
@@ -30,7 +30,7 @@
       // and are used as-is; the magic check covers both.
       Module['instantiateWasm'] = function(imports, successCallback) {
         (async function () {
-          var resp = await fetch('blastem.wasm.gz?v=fix18');
+          var resp = await fetch('blastem.wasm.gz?v=fix19');
           if (!resp.ok) throw new Error('HTTP ' + resp.status + ' fetching blastem.wasm.gz');
           var buf = new Uint8Array(await resp.arrayBuffer());
           if (buf[0] === 0x1f && buf[1] === 0x8b) {
@@ -51,7 +51,7 @@
         });
         return {};
       };
-    </script><div style="max-width:960px;margin:8px auto;font-family:sans-serif">
+    </script><div style="display:none">
 <p>CORSプロキシ（1行1件、{url}置換）:<br><textarea id="proxytemplates" rows="5" style="width:100%">proxy?url={url}
 https://corsproxy.site/?{url}
 https://corsproxy.link/?{url}
@@ -64,7 +64,7 @@ https://api.allorigins.win/raw?url={url}</textarea>
       // Static-hosting convenience (fix15): fetch the bundled MD
       // browser ROM from the same folder, store it in IndexedDB
       // and reload once with autoboot, so visitors to a static
-      // homepage (GitHub Pages etc.) need no file picker (description/picker UI removed in fix18).
+      // homepage (GitHub Pages etc.) need no file picker (description/picker UI removed in fix18/19).
       // ?menu=1 bypasses this and shows the BlastEm menu.
       (function () {
         try {
@@ -104,9 +104,6 @@ https://api.allorigins.win/raw?url={url}</textarea>
         }, 500);
       })();
     </script>
-<script src="sjis.js?v=fix18"></script><script src="bridge.js?v=fix18"></script>
-<script async src="blastem.js?v=fix18"></script>
-    <div style="max-width:960px;margin:8px auto;font-family:sans-serif;font-size:small;color:#555">
-      <p>BlastEm © Michael Pavone, GPLv3（上流1.0.0系、DSL生成68K/Z80コア、ASYNCIFYなし）。変更はIO Port EXTへのページ内ブリッジ追加と既定設定のみです（同梱 blastem-web-bridge.patch 参照）。ROMイメージは各自で用意したものを使用してください。</p>
-    </div>
+<script src="sjis.js?v=fix19"></script><script src="bridge.js?v=fix19"></script>
+<script async src="blastem.js?v=fix19"></script>
   </body></html>

@@ -1,4 +1,4 @@
-# MDブラウザ Web版 fix18 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
+# MDブラウザ Web版 fix19 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
 
 公式Web版BlastEm（https://www.retrodev.com/blastem/web/1.0.0/）と同じ
 上流ソース（1.0.1-pre、v1.0.0の15リビジョン先）と、公式の
@@ -36,8 +36,11 @@
 - `emscripten_pre.js`: 起動時に保存済み `blastem.cfg` を破棄し、
   上記の既定設定を常に使います（設定画面での変更は保存されません）。
 
-ページ側はオリジナルの `index.html` 構成のまま、`bridge.js` /
-`sjis.js` とブリッジログ・CORSプロキシ欄を追加しただけです。
+ページ側はオリジナルの `index.html` 構成を基に、`bridge.js` /
+`sjis.js` を追加しています。fix18/19では説明文・ROM選択UI・
+ブリッジログ・CORSプロキシ欄・ライセンス注記を画面表示から外し
+（プロキシ設定とログ要素は内部用に非表示で保持）、
+エミュレータ画面と操作ボタンだけを表示します。
 ROM埋め込み・自動起動強制・キャンバスCSS変更はしていません。
 
 ## ビルドについて（正直な注記）

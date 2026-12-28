@@ -1,0 +1,193 @@
+<!doctypehtml><html lang=en-us><head><meta charset=utf-8><meta content="text/html; charset=utf-8"http-equiv=Content-Type><title>BlastEm 1.0.0 Web + MDブラウザ — メガドライブエミュレータ</title><style>body{font-family:arial;margin:0;padding:none}.emscripten{padding-right:0;margin-left:auto;margin-right:auto;display:block}div.emscripten{text-align:center}div.emscripten_border{border:1px solid #000}canvas.emscripten{border:0 none;background-color:#000}#emscripten_logo{display:inline-block;margin:0;padding:6px;width:265px}.spinner{height:30px;width:30px;margin:0;margin-top:20px;margin-left:20px;display:inline-block;vertical-align:top;-webkit-animation:rotation .8s linear infinite;-moz-animation:rotation .8s linear infinite;-o-animation:rotation .8s linear infinite;animation:rotation .8s linear infinite;border-left:5px solid #ebebeb;border-right:5px solid #ebebeb;border-bottom:5px solid #ebebeb;border-top:5px solid #787878;border-radius:100%;background-color:#bdd72e}@-webkit-keyframes rotation{from{-webkit-transform:rotate(0)}to{-webkit-transform:rotate(360deg)}}@-moz-keyframes rotation{from{-moz-transform:rotate(0)}to{-moz-transform:rotate(360deg)}}@-o-keyframes rotation{from{-o-transform:rotate(0)}to{-o-transform:rotate(360deg)}}@keyframes rotation{from{transform:rotate(0)}to{transform:rotate(360deg)}}#status{display:inline-block;vertical-align:top;margin-top:30px;margin-left:20px;font-weight:700;color:#787878}#progress{height:20px;width:300px}#controls{display:inline-block;float:right;vertical-align:top;margin-top:30px;margin-right:20px}#output{width:100%;height:200px;margin:0 auto;margin-top:10px;border-left:0;border-right:0px;padding-left:0;padding-right:0;display:block;background-color:#000;color:#fff;font-family:'Lucida Console',Monaco,monospace;outline:0}</style></head><body>
+    <div style="max-width:960px;margin:0 auto;font-family:sans-serif">
+      <h1 style="margin-bottom:4px">BlastEm 1.0.0 Web + MDブラウザ (fix16)</h1>
+      <p style="margin-top:0">公式Web版BlastEm 1.0.0系（retrodev.com/blastem/web/1.0.0 と同じ上流ソース・同じビルド方式）に、IO Port EXTの「None」部分だけを拡張してページ内ブリッジを接続したものです。起動すると内蔵メニューが立ち上がります。ROMは次の2通りの方法で読み込めます。</p>
+      <ul style="text-align:left">
+        <li>このページのボタンからROMファイルを選ぶ（選んだROMはブラウザ内に保存され、ページ再読み込み後に自動で起動します）。</li>
+        <li>メニューの「Load ROM」から、ファイルブラウザで <b>roms</b> フォルダ内のROMを選ぶ。</li>
+        <li>SRAMのセーブデータ（save.sram）を使いたい場合は、下の「save.sram」欄からファイルも選んでください（例: メガドライブ版FUZIXのファイルシステム）。選んだファイルがそのROM用の save.sram として起動前に配置されます。選ばない場合はデフォルトのセーブデータ（保存済みのもの、なければ新規）が使われます。</li>
+      </ul>
+      <p><input type="file" id="rompicker" accept=".rom,.bin,.gen,.md,.smd,.sms,.gg,.zip">
+      <button id="romboot" disabled>選んだROMで起動</button>
+      <span id="romstatus"></span></p>
+      <p>save.sram（任意）: <input type="file" id="srampicker" accept=".sram">
+      <span id="sramstatus">指定なし（デフォルトのセーブデータを使用）</span></p>
+      <ul style="text-align:left">
+        <li>キーボード（1P）：方向キー＝十字キー、A/S/D＝A/B/Cボタン、Q/W/E＝X/Y/Z、F＝MODE、Enter＝START、F10＝メニュー（EscはROM用）。</li>
+        <li>セーブデータとROMはブラウザのストレージ（IndexedDB）に保存されます。設定は毎回既定（EXT=ページ内ブリッジ、ポート2=Saturnキーボード、メニュー=F10）に戻ります。</li>
+        <li>動作確認用ROM: <a href="testrom.bin">testrom.bin</a>（ダウンロードして上のボタンから読み込むと、緑色のパターン画面が表示されます）</li>
+      </ul>
+    </div>
+    <script>
+      var romFile = null;
+      var sramFile = null;
+      var picker = document.getElementById('rompicker');
+      var sramPicker = document.getElementById('srampicker');
+      var bootBtn = document.getElementById('romboot');
+      var romStatus = document.getElementById('romstatus');
+      var sramStatus = document.getElementById('sramstatus');
+      picker.addEventListener('change', function() {
+        romFile = picker.files[0] || null;
+        bootBtn.disabled = !romFile;
+        romStatus.textContent = romFile ? romFile.name : '';
+      });
+      sramPicker.addEventListener('change', function() {
+        sramFile = sramPicker.files[0] || null;
+        sramStatus.textContent = sramFile ? sramFile.name + ' をこのROMの save.sram として使います' : '指定なし（デフォルトのセーブデータを使用）';
+      });
+      function romBaseName(fileName) {
+        var dot = fileName.lastIndexOf('.');
+        return dot >= 0 ? fileName.substring(0, dot) : fileName;
+      }
+      function mkdirs(path) {
+        var parts = path.split('/');
+        var cur = '';
+        for (var i = 0; i < parts.length; i++) {
+          if (!parts[i]) { continue; }
+          cur += '/' + parts[i];
+          try { FS.mkdir(cur); } catch (e) {}
+        }
+      }
+      bootBtn.addEventListener('click', function() {
+        if (!romFile) { return; }
+        if (typeof FS === 'undefined') {
+          romStatus.textContent = 'エミュレータの初期化を待っています…少し待ってからもう一度押してください。';
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function() {
+          var data = new Uint8Array(reader.result);
+          var path = '/home/web_user/roms/' + romFile.name;
+          try { mkdirs('/home/web_user/roms'); FS.writeFile(path, data); }
+          catch (e) { romStatus.textContent = 'ROM保存に失敗: ' + e; return; }
+          romStatus.textContent = '保存しました。再読み込みして起動します…';
+          var finish = function() {
+            FS.syncfs(false, function(err) {
+              if (err) { romStatus.textContent = '保存に失敗しました'; return; }
+              try { localStorage.setItem('blastem062_autoboot', path); } catch (e) {}
+              location.reload();
+            });
+          };
+          if (sramFile) {
+            var sreader = new FileReader();
+            sreader.onload = function() {
+              var sdata = new Uint8Array(sreader.result);
+              var saveDir = '/home/web_user/.local/share/blastem/' + romBaseName(romFile.name);
+              mkdirs(saveDir);
+              FS.writeFile(saveDir + '/save.sram', sdata);
+              finish();
+            };
+            sreader.readAsArrayBuffer(sramFile);
+          } else {
+            finish();
+          }
+        };
+        reader.readAsArrayBuffer(romFile);
+      });
+    </script>
+<div class=spinner id=spinner></div><div class=emscripten id=status>Downloading...</div><span id=controls><span><input type=checkbox id=resize>Resize canvas</span> <span><input type=checkbox id=pointerLock checked>Lock/hide mouse pointer    </span><span><input type=button onclick='Module.requestFullscreen(document.getElementById("pointerLock").checked,document.getElementById("resize").checked)'value=Fullscreen></span></span><div class=emscripten><progress hidden id=progress max=100 value=0></progress></div><div class=emscripten_border><canvas class=emscripten id=canvas oncontextmenu=event.preventDefault() tabindex=-1></canvas></div><textarea id=output rows=8></textarea><script>var statusElement=document.getElementById("status"),progressElement=document.getElementById("progress"),spinnerElement=document.getElementById("spinner"),canvasElement=document.getElementById("canvas"),outputElement=document.getElementById("output");outputElement&&(outputElement.value=""),canvasElement.addEventListener("webglcontextlost",e=>{alert("WebGL context lost. You will need to reload the page."),e.preventDefault()},!1);var setStatus=e=>{if(setStatus.last||(setStatus.last={time:Date.now(),text:""}),e!==setStatus.last.text){var t=e.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/),n=Date.now();t&&n-setStatus.last.time<30||(setStatus.last.time=n,setStatus.last.text=e,t?(e=t[1],progressElement.value=100*parseInt(t[2]),progressElement.max=100*parseInt(t[4]),progressElement.hidden=!1,spinnerElement.hidden=!1):(progressElement.value=null,progressElement.max=null,progressElement.hidden=!0,e||(spinnerElement.style.display="none")),statusElement.innerHTML=e)}},Module={print(...e){if(console.log(...e),outputElement){var t=e.join(" ");outputElement.value+=t+"\n",outputElement.scrollTop=outputElement.scrollHeight}},canvas:canvasElement,setStatus:setStatus,totalDependencies:0,monitorRunDependencies(e){this.totalDependencies=Math.max(this.totalDependencies,e),setStatus(e?"Preparing... ("+(this.totalDependencies-e)+"/"+this.totalDependencies+")":"All downloads complete.")}};setStatus("Downloading..."),window.onerror=window.onunhandledrejection=()=>{setStatus("Exception thrown, see JavaScript console"),spinnerElement.style.display="none",setStatus=e=>{e&&console.error("[post-exception status] "+e)}}</script><script>
+      try {
+        var ab = localStorage.getItem('blastem062_autoboot');
+        if (ab && /md-browser-stage2-fix[0-9]\.rom/.test(ab)) {
+          localStorage.removeItem('blastem062_autoboot');
+          ab = null;
+        }
+        if (ab) {
+          Module['arguments'] = [ab];
+        }
+      } catch (e) {}
+      Module['locateFile'] = function(path) { return path + '?v=fix16'; };
+      // fix16: blastem.wasm (30,888,410 B) exceeds GitHub's 25 MB
+      // web-upload limit, so it ships gzip-compressed as
+      // blastem.wasm.gz (2,442,904 B) and is decompressed here.
+      // If a static host already decompresses .gz responses
+      // (Content-Encoding: gzip), the bytes arrive as plain wasm
+      // and are used as-is; the magic check covers both.
+      Module['instantiateWasm'] = function(imports, successCallback) {
+        (async function () {
+          var resp = await fetch('blastem.wasm.gz?v=fix16');
+          if (!resp.ok) throw new Error('HTTP ' + resp.status + ' fetching blastem.wasm.gz');
+          var buf = new Uint8Array(await resp.arrayBuffer());
+          if (buf[0] === 0x1f && buf[1] === 0x8b) {
+            if (typeof DecompressionStream === 'undefined') {
+              throw new Error('This browser lacks DecompressionStream; please use a current Chrome/Edge/Firefox/Safari.');
+            }
+            var stream = new Blob([buf]).stream()
+              .pipeThrough(new DecompressionStream('gzip'));
+            buf = new Uint8Array(await new Response(stream).arrayBuffer());
+          }
+          var result = await WebAssembly.instantiate(buf, imports);
+          successCallback(result.instance, result.module);
+        })().catch(function (e) {
+          console.error(e);
+          if (typeof setStatus === 'function') {
+            setStatus('Failed to load blastem.wasm.gz: ' + e.message);
+          }
+        });
+        return {};
+      };
+    </script><div style="max-width:960px;margin:8px auto;font-family:sans-serif">
+<p><b>MDブラウザ用追加 fix16（GitHub 25MB制限対応）:</b> <code>blastem.wasm</code>（30,888,410バイト）はGitHubのWebアップロード上限25MBを超えるため、gzip圧縮した <code>blastem.wasm.gz</code>（2,442,904バイト）として同梱し、ページ側で展開して起動します。全ファイルが25MB未満なので、GitHubのWeb画面からそのままアップロードできます。ROM・ブリッジ（V16）・wasmの中身はfix15と同一です。右上 <b>LINK:EXT V16</b> が接続成功の表示です。</p>
+<p><b>MDブラウザ用追加 fix15（Frame対応）:</b> framesetのページ（例: <code>abehiroshi.la.coocan.jp</code> の menu.htm + top.htm）は、各フレームを取得して順に縦に並べて表示します。右上 <b>LINK:EXT V16</b> が接続成功の表示です。ROM・wasmはfix14と同一です。</p>
+<p><b>MDブラウザ用追加 fix14（静的ホームページ対応）:</b> このフォルダの中身をそのまま静的サイト（GitHub Pages等）に置くだけで公開できます。サーバ側プログラムは不要です。ページを開くと同梱ROM（<b>md-browser-stage2-fix10.rom</b>）が自動で起動します（メニューを出したい場合はURL末尾に <code>?menu=1</code>）。ページ取得は公開CORSプロキシ経由です（証明書期限切れの <code>abehiroshi.la.coocan.jp</code> も取得できることを確認済み）。右上 <b>LINK:EXT V16</b> が接続成功の表示です。</p>
+<p><b>MDブラウザ用追加 fix12:</b> リンクをクリックしたときに表示中の画像が白黒になる不具合（取得開始時に既定パレットへ戻していた）を修正しました。また <code>abehiroshi.coocan.jp</code> は実在せずタイムアウトするため、実ホスト <code>abehiroshi.la.coocan.jp</code> へ自動補正します。ROMは <b>md-browser-stage2-fix10.rom</b> を選んでください（バナー <b>MD BROWSER STAGE2 FIX10</b>、右上 <b>LINK:EXT V16</b>。旧ROMの自動起動は解除されます）。</p>
+<p><b>MDブラウザ用追加 fix11:</b> 画像の色数を、ページ全体で15色（1パレット）から最大51色（4パレット、タイル単位で選択）へ増やし、ディザリングも追加しました。ROMは <b>md-browser-stage2-fix10.rom</b> を選んでください（バナー <b>MD BROWSER STAGE2 FIX10</b>、右上 <b>LINK:EXT V16</b> が成功条件。旧ROMの自動起動は解除されます）。</p>
+<p><b>MDブラウザ用追加（最小拡張）:</b> IO Port EXTにページ内ブリッジを接続しています。ROMは上のボタンで <b>md-browser-stage2-fix10.rom</b> を選んで起動してください（次回から自動起動）。画面右上 <b>LINK:EXT V16</b> で接続成功。Saturnキーボード入力は<b>起動直後からON</b>です。画面をクリックしてからURL入力＋Enter（<b>右Ctrl</b>でON/OFF切替、OFF時は方向キー＋A/S/Dがパッド1）、EscはROMへ送られます。設定画面は<b>F10</b>です。保存済み設定は起動時に破棄され、既定設定が常に使われます。</p>
+<p><b>公開方法:</b> zipの中身を静的サイトのフォルダへそのまま置いてください（相対パスで動作するのでサブフォルダでも可）。ローカル確認は <code>python serve.py 8000</code> → <code>http://localhost:8000/</code> が確実です（同一オリジン <code>/proxy</code> がCORSを回避。静的サイトでは <code>/proxy</code> は自動で読み飛ばされ、下の公開プロキシを使います。公開プロキシは第三者サービスのため不安定な場合があります）。</p>
+<p>CORSプロキシ（1行1件、{url}置換）:<br><textarea id="proxytemplates" rows="4" style="width:100%">proxy?url={url}
+https://corsproxy.site/?{url}
+https://api.codetabs.com/v1/proxy?quest={url}
+https://api.allorigins.win/raw?url={url}</textarea>
+<label><input type="checkbox" id="bridgeimages" checked>画像を表示</label></p>
+<textarea id="bridgelog" rows="6" readonly style="width:100%;background:#000;color:#9f9;font-family:monospace"></textarea>
+</div>
+<script>
+      // Static-hosting convenience (fix15): fetch the bundled MD
+      // browser ROM from the same folder, store it in IndexedDB
+      // and reload once with autoboot, so visitors to a static
+      // homepage (GitHub Pages etc.) need no file picker.
+      // ?menu=1 bypasses this and shows the BlastEm menu.
+      (function () {
+        try {
+          if (/[?&]menu=1/.test(location.search)) return;
+          if (localStorage.getItem('blastem062_autoboot')) return;
+          if (sessionStorage.getItem('mdrom_autoboot_tried')) return;
+        } catch (e) { return; }
+        var tries = 0;
+        var iv = setInterval(function () {
+          var mounted = false;
+          try {
+            mounted = typeof FS !== 'undefined' &&
+              FS.analyzePath('/home/web_user').mount
+                .mountpoint === '/home/web_user';
+          } catch (e) {}
+          if (!mounted) {
+            if (++tries > 240) clearInterval(iv);
+            return;
+          }
+          clearInterval(iv);
+          fetch('md-browser-stage2-fix10.rom').then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.arrayBuffer();
+          }).then(function (buf) {
+            var path = '/home/web_user/roms/md-browser-stage2-fix10.rom';
+            mkdirs('/home/web_user/roms');
+            FS.writeFile(path, new Uint8Array(buf));
+            FS.syncfs(false, function (err) {
+              if (err) return;
+              try {
+                sessionStorage.setItem('mdrom_autoboot_tried', '1');
+                localStorage.setItem('blastem062_autoboot', path);
+              } catch (e) {}
+              location.reload();
+            });
+          }).catch(function () { /* picker still available */ });
+        }, 500);
+      })();
+    </script>
+<script src="sjis.js?v=fix16"></script><script src="bridge.js?v=fix16"></script>
+<script async src="blastem.js?v=fix16"></script>
+    <div style="max-width:960px;margin:8px auto;font-family:sans-serif;font-size:small;color:#555">
+      <p>BlastEm © Michael Pavone, GPLv3（上流1.0.0系、DSL生成68K/Z80コア、ASYNCIFYなし）。変更はIO Port EXTへのページ内ブリッジ追加と既定設定のみです（同梱 blastem-web-bridge.patch 参照）。ROMイメージは各自で用意したものを使用してください。</p>
+    </div>
+  </body></html>

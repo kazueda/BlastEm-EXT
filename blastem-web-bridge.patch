@@ -1,0 +1,251 @@
+--- a/io.c
++++ b/io.c
+@@ -41,9 +41,68 @@
+ 	"Sega Parallel Transfer Board",
+ 	"Generic Device",
+ 	"Generic Serial",
+-	"Heartbeat Personal Trainer"
++	"Heartbeat Personal Trainer",
++	"Web Bridge (in-page)"
+ };
+ 
++
++#ifdef __EMSCRIPTEN__
++/* In-page web bridge (bridge.js, the md_pico_bridge.py
++ * equivalent) attached to the IO Port EXT serial
++ * registers ($A1001B TxData, $A1001D RxData,
++ * $A1001F S-Ctrl).  This replaces the EXT port's
++ * "None" device only; no other BlastEm behaviour
++ * changes.  Rings hold a whole page body, so the
++ * real 4800 bps pacing / single-byte Rx overrun do
++ * not apply in the emulator: S-Ctrl reports RRDY
++ * while received bytes wait and TFUL only if the
++ * TX ring is completely full. */
++#include <emscripten.h>
++#define WEB_BRIDGE_RING_SIZE 65536
++static uint8_t web_bridge_rx_ring[WEB_BRIDGE_RING_SIZE];
++static uint8_t web_bridge_tx_ring[WEB_BRIDGE_RING_SIZE];
++static uint32_t web_bridge_rx_head, web_bridge_rx_tail;
++static uint32_t web_bridge_tx_head, web_bridge_tx_tail;
++EMSCRIPTEN_KEEPALIVE int web_bridge_rx_push(int value)
++{
++	uint32_t next = (web_bridge_rx_head + 1) & (WEB_BRIDGE_RING_SIZE - 1);
++	if (next == web_bridge_rx_tail) {
++		return 0;
++	}
++	web_bridge_rx_ring[web_bridge_rx_head] = value & 0xFF;
++	web_bridge_rx_head = next;
++	return 1;
++}
++EMSCRIPTEN_KEEPALIVE int web_bridge_tx_pop(void)
++{
++	int value;
++	if (web_bridge_tx_tail == web_bridge_tx_head) {
++		return -1;
++	}
++	value = web_bridge_tx_ring[web_bridge_tx_tail];
++	web_bridge_tx_tail = (web_bridge_tx_tail + 1) & (WEB_BRIDGE_RING_SIZE - 1);
++	return value;
++}
++static void web_bridge_tx_push(uint8_t value)
++{
++	uint32_t next = (web_bridge_tx_head + 1) & (WEB_BRIDGE_RING_SIZE - 1);
++	if (next != web_bridge_tx_tail) {
++		web_bridge_tx_ring[web_bridge_tx_head] = value;
++		web_bridge_tx_head = next;
++	}
++}
++static int web_bridge_rx_pop(void)
++{
++	int value;
++	if (web_bridge_rx_tail == web_bridge_rx_head) {
++		return -1;
++	}
++	value = web_bridge_rx_ring[web_bridge_rx_tail];
++	web_bridge_rx_tail = (web_bridge_rx_tail + 1) & (WEB_BRIDGE_RING_SIZE - 1);
++	return value;
++}
++#endif
++
+ #define GAMEPAD_TH0 0
+ #define GAMEPAD_TH1 1
+ #define GAMEPAD_EXTRA 2
+@@ -324,6 +383,8 @@
+ 			port->device.stream.data_fd = -1;
+ 			port->device.stream.listen_fd = -1;
+ 		}
++	} else if(!strcmp(device_type, "web_bridge")) {
++		port->device_type = IO_WEB_BRIDGE;
+ 	} else if(!strcmp(device_type, "serial")) {
+ 		if (port->device_type != IO_GENERIC_SERIAL) {
+ 			port->device_type = IO_GENERIC_SERIAL;
+@@ -1503,6 +1564,13 @@
+ 
+ void io_tx_write(io_port *port, uint8_t value, uint32_t current_cycle)
+ {
++#ifdef __EMSCRIPTEN__
++	if (port->device_type == IO_WEB_BRIDGE) {
++		web_bridge_tx_push(value);
++		port->serial_out = value;
++		return;
++	}
++#endif
+ 	io_run(port, current_cycle);
+ 	port->serial_out = value;
+ 	port->serial_ctrl |= SCTRL_BIT_TX_FULL;
+@@ -1848,6 +1916,15 @@
+ 
+ uint8_t io_rx_read(io_port * port, uint32_t current_cycle)
+ {
++#ifdef __EMSCRIPTEN__
++	if (port->device_type == IO_WEB_BRIDGE) {
++		int rx = web_bridge_rx_pop();
++		if (rx >= 0) {
++			port->serial_in = rx;
++		}
++		return port->serial_in;
++	}
++#endif
+ 	io_run(port, current_cycle);
+ 	port->serial_ctrl &= ~SCTRL_BIT_RX_READY;
+ 	return port->serial_in;
+@@ -1855,6 +1932,18 @@
+ 
+ uint8_t io_sctrl_read(io_port *port, uint32_t current_cycle)
+ {
++#ifdef __EMSCRIPTEN__
++	if (port->device_type == IO_WEB_BRIDGE) {
++		uint8_t status = port->serial_ctrl & ~0x07;
++		if (web_bridge_rx_tail != web_bridge_rx_head) {
++			status |= SCTRL_BIT_RX_READY;
++		}
++		if (((web_bridge_tx_head + 1) & (WEB_BRIDGE_RING_SIZE - 1)) == web_bridge_tx_tail) {
++			status |= SCTRL_BIT_TX_FULL;
++		}
++		return status;
++	}
++#endif
+ 	io_run(port, current_cycle);
+ 	return port->serial_ctrl;
+ }
+--- a/io.h
++++ b/io.h
+@@ -26,7 +26,8 @@
+ 	IO_SEGA_PARALLEL,
+ 	IO_GENERIC,
+ 	IO_GENERIC_SERIAL,
+-	IO_HEARTBEAT_TRAINER
++	IO_HEARTBEAT_TRAINER,
++	IO_WEB_BRIDGE
+ };
+ 
+ typedef struct io_port io_port;
+--- a/Makefile
++++ b/Makefile
+@@ -126,7 +126,7 @@
+ ifeq ($(CPU),wasm)
+ CFLAGS+= --use-port=sdl2
+ LDFLAGS+= --use-port=sdl2 --embed-file rom.db --embed-file default.cfg --embed-file systems.cfg \
+- --embed-file shaders/ --embed-file images/ --embed-file DroidSans.ttf -sEXPORTED_FUNCTIONS=_main,_handle_chooser_result \
++ --embed-file shaders/ --embed-file images/ --embed-file DroidSans.ttf -sEXPORTED_FUNCTIONS=_main,_handle_chooser_result,_web_bridge_rx_push,_web_bridge_tx_pop \
+  -sEXPORTED_RUNTIME_METHODS=ccall,cwrap,callMain -sINITIAL_HEAP=50331648 --pre-js emscripten_pre.js -lidbfs.js
+ EXE:=.html
+ else #CPU=wasm
+--- a/default.cfg
++++ b/default.cfg
+@@ -24,7 +24,7 @@
+ 		n ui.compositing_debug
+ 		o ui.oscilloscope
+ 		m ui.vgm_log
+-		esc ui.menu
++		f10 ui.menu
+ 		` ui.save_state
+ 		l ui.load_state
+ 		0 ui.set_speed.0
+@@ -281,7 +281,8 @@
+ io {
+ 	devices {
+ 		1 gamepad6.1
+-		2 gamepad6.2
++		2 saturn keyboard
++		ext web_bridge
+ 	}
+ 	sega_multitap.1 {
+ 		1 gamepad6.2
+@@ -424,7 +425,7 @@
+ 	ram_init zero
+ 	#Default region to use when the ROM has no region info or there are multiple options
+ 	#U = USA/North America, E = Europe, J = Japan
+-	default_region U
++	default_region J
+ 	#Whether to always force the region selected in default_region
+ 	force_region off
+ 	#controls whether MegaWiFi support is enabled or not
+--- a/emscripten_pre.js
++++ b/emscripten_pre.js
+@@ -5,6 +5,10 @@
+ 		if (err) {
+ 			console.log('Error loading IDBFS', err);
+ 		}
++		//MD browser page: always use the embedded default.cfg
++		//(EXT web bridge, Saturn keyboard, F10 menu) instead of
++		//a blastem.cfg saved by an earlier version/settings.
++		try { FS.unlink('/home/web_user/.config/blastem/blastem.cfg'); } catch (e) {}
+ 		Module.callMain();
+ 	});
+ }];
+--- a/bindings.c
++++ b/bindings.c
+@@ -236,15 +236,25 @@
+ 	}
+ }
+ 
++#ifdef __EMSCRIPTEN__
++/* MD browser page: Saturn keyboard input is on from the
++ * start so URL entry works without first pressing Right
++ * Ctrl.  Right Ctrl still toggles it off for gamepad keys,
++ * and capture is ignored while the menu (no keyboard) is
++ * current.  F10 remains the menu key while captured. */
++static uint8_t keyboard_captured = 1;
++#else
+ static uint8_t keyboard_captured;
++#endif
+ void handle_keydown(int keycode, uint8_t scancode)
+ {
+ 	int bucket = keycode >> 15 & 0xFFFF;
+ 	int idx = keycode & 0x7FFF;
+ 	keybinding * binding = bindings[bucket] ? bindings[bucket] + idx : NULL;
+-	if (binding && (!keyboard_captured || (binding->bind_type == BIND_UI && binding->subtype_a == UI_TOGGLE_KEYBOARD_CAPTURE))) {
++	uint8_t captured = keyboard_captured && current_system && current_system->has_keyboard;
++	if (binding && (!captured || (binding->bind_type == BIND_UI && (binding->subtype_a == UI_TOGGLE_KEYBOARD_CAPTURE || binding->subtype_a == UI_MENU)))) {
+ 		handle_binding_down(binding);
+-	} else if (keyboard_captured && current_system && current_system->keyboard_down) {
++	} else if (captured && current_system->keyboard_down) {
+ 		current_system->keyboard_down(current_system, scancode);
+ 	}
+ }
+@@ -519,9 +529,10 @@
+ 	int bucket = keycode >> 15 & 0xFFFF;
+ 	int idx = keycode & 0x7FFF;
+ 	keybinding * binding = bindings[bucket] ? bindings[bucket] + idx : NULL;
+-	if (binding && (!keyboard_captured || (binding->bind_type == BIND_UI && binding->subtype_a == UI_TOGGLE_KEYBOARD_CAPTURE))) {
++	uint8_t captured = keyboard_captured && current_system && current_system->has_keyboard;
++	if (binding && (!captured || (binding->bind_type == BIND_UI && (binding->subtype_a == UI_TOGGLE_KEYBOARD_CAPTURE || binding->subtype_a == UI_MENU)))) {
+ 		handle_binding_up(binding);
+-	} else if (keyboard_captured && current_system && current_system->keyboard_up) {
++	} else if (captured && current_system->keyboard_up) {
+ 		current_system->keyboard_up(current_system, scancode);
+ 	}
+ }
+@@ -628,7 +639,11 @@
+ 	if (mouse_mode == MOUSE_RELATIVE || (mouse_mode == MOUSE_CAPTURE && mouse_captured)) {
+ 		render_relative_mouse(0);
+ 	}
++#ifndef __EMSCRIPTEN__
+ 	keyboard_captured = 0;
++#endif
++	/* Web: keep the capture setting across the menu; it is
++	 * ignored while the menu system has no keyboard. */
+ }
+ 
+ void bindings_reacquire_capture(void)

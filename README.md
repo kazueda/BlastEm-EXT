@@ -1,4 +1,4 @@
-# MDブラウザ Web版 fix16 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
+# MDブラウザ Web版 fix17 — BlastEm 1.0.0系 + IO Port EXT ページ内ブリッジ
 
 公式Web版BlastEm（https://www.retrodev.com/blastem/web/1.0.0/）と同じ
 上流ソース（1.0.1-pre、v1.0.0の15リビジョン先）と、公式の
@@ -273,3 +273,34 @@ ROM（stage2-fix10）・ブリッジ（V16）・wasmの中身はfix15と
 同一で、変わるのは wasm の同梱形式とページ表記だけです。
 静的サイトへ置き直してCtrl+F5で再読み込みし、自動起動と
 右上 `LINK:EXT V16` を確認してください。
+
+
+## GitHub Pagesのプロキシtimeout対策（fix17、ブリッジV17）
+
+GitHub Pages公開時、`mai.co.jp` が
+`proxy https://corsproxy.site/: timeout` で表示できない
+報告（2026-12-28）への対策です。公開プロキシ自体は
+同日実測で応答していましたが（mai/baboo/abehiroshi・
+画像とも1〜3秒）、1件ずつ順番に8秒待つ方式では
+1件の詰まりで全体が失敗表示になっていました。
+
+fix17では取得を並行化しました。
+
+- 直接取得＋先頭2件の公開プロキシ
+  （`corsproxy.site` / 新規追加 `corsproxy.link`）を
+  同時に試し、最初に成功した応答を使います
+  （負けた側は中断）。
+- 全滅したら残りのプロキシ（codetabs / allorigins）、
+  それでも駄目なら先頭2件をもう一度試します。
+- 公開プロキシの待ち時間を8秒から12秒へ延長。
+- ローカルの `serve.py` 経由（localhost）では従来どおり
+  ローカルプロキシを優先します。
+
+ROM（stage2-fix10）・wasmはfix16と同一で、変わるのは
+`bridge.js`（V17）とページ表記だけです。GitHub Pagesへ
+置き直してCtrl+F5で再読み込みし、右上
+`LINK:EXT V17` を確認してください。公開プロキシは
+第三者サービスで停止・制限の可能性があるため、確実に
+したい場合は同梱 `cors-proxy-worker.js` を自分の
+Cloudflare Workersに置き、そのURLをプロキシ欄の先頭に
+追加してください。

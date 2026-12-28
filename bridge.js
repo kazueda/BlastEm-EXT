@@ -1,6 +1,8 @@
 // In-page MD browser bridge: JavaScript port of the
 // service half of md_pico_bridge.py (BRIDGE V12;
-// V16 = frameset expansion (fix15); V15 = abehiroshi host fix + local-proxy error
+// V17 = parallel CORS-proxy race + corsproxy.link
+// (fix17, GitHub Pages proxy timeout); V16 = frameset
+// expansion (fix15); V15 = abehiroshi host fix + local-proxy error
 // fix14 (static hosting): relative proxy template is
 // only attempted on localhost (serve.py); on a static
 // homepage it is skipped without a wasted 404 round
@@ -24,7 +26,7 @@
 // reliable option; public proxies are best-effort.
 'use strict';
 (function () {
-  var BRIDGE_VERSION = 16;
+  var BRIDGE_VERSION = 17;
   var TEXT_COLS = 38;
   var BODY_MAX = 30000;
   var IMG_TILE_BUDGET = 24000;
@@ -147,9 +149,7 @@
     try { host = new URL(url).host; } catch (e) {}
     /* attempts: [fetchUrl, label, templateIndex(-1=direct)].
      * A relative template is the same-origin proxy served by
-     * serve.py; on GitHub Pages it 404s without the
-     * X-MD-Proxy header, is marked dead, and later fetches
-     * (images etc.) skip it instead of wasting a round trip. */
+     * serve.py; on GitHub Pages it is skipped (not localhost). */
     var attempts = [];
     if (!directDeadHosts[host]) attempts.push([url, 'direct/CORS', -1]);
     var isLocalHost = /^(localhost|127\.0\.0\.1|\[::1\])$/
@@ -161,43 +161,42 @@
       attempts.push([t.replace('{url}', encodeURIComponent(url)),
                      'proxy ' + t.split('?')[0], i]);
     });
-    var failures = [];
-    for (var i = 0; i < attempts.length; i++) {
-      var fetchUrl = attempts[i][0], label = attempts[i][1];
-      var tIndex = attempts[i][2];
+
+    /* One attempt.  ctl is registered so a race winner can
+     * abort the losers instead of letting them run on. */
+    async function attemptOnce(att, registry) {
+      var fetchUrl = att[0], label = att[1], tIndex = att[2];
       var isLocal = tIndex >= 0 && !/^https?:\/\//i.test(templates[tIndex]);
+      var ctl = (typeof AbortController !== 'undefined')
+        ? new AbortController() : null;
+      if (ctl) registry.push(ctl);
+      /* Public proxies are flaky (user 2026-12-28: on GitHub
+       * Pages corsproxy.site timed out at the old 8 s limit
+       * while answering in ~1-3 s at other times), so allow
+       * 12 s and race them (below) instead of serial waits. */
+      var timeoutMs = tIndex < 0 ? 5000 : isLocal ? 25000 : 12000;
+      var timer = ctl ? setTimeout(function () { ctl.abort(); },
+                                   timeoutMs) : null;
       try {
-        var ctl = (typeof AbortController !== 'undefined')
-          ? new AbortController() : null;
-        var timeoutMs = tIndex < 0 ? 5000 : isLocal ? 25000 : 8000;
-        var timer = ctl ? setTimeout(function () { ctl.abort(); },
-                                     timeoutMs) : null;
         var resp = await fetch(fetchUrl,
           { redirect: 'follow',
             signal: ctl ? ctl.signal : undefined });
-        if (timer) clearTimeout(timer);
         var isMdProxy = resp.headers.get('x-md-proxy');
         if (isLocal && !isMdProxy) {
           localProxyDead = true;
           throw new Error('no local proxy (serve.py not used)');
         }
         if (isLocal && resp.headers.get('x-md-error')) {
-          /* serve.py is alive but the target fetch
-           * failed (timeout etc.): do NOT mark the
-           * local proxy dead -- before fix12 its bare
-           * 502 had no X-MD-Proxy header, so one bad
-           * host disabled /proxy for the whole
-           * session.  Fall through to public proxies. */
+          /* serve.py alive but target failed: do not mark
+           * the local proxy dead; fall through to public. */
           var ebuf = new Uint8Array(await resp.arrayBuffer());
           throw new Error('target fetch failed: ' +
             new TextDecoder().decode(ebuf).slice(0, 60));
         }
         var buf = new Uint8Array(await resp.arrayBuffer());
         /* A public proxy answering 401/403/429/5xx is the proxy
-         * failing, not the target page: fall through to the
-         * next attempt instead of rendering its error page.
-         * Our own proxies mark X-MD-Proxy and pass the real
-         * target status in X-MD-Status, so accept any status. */
+         * failing, not the target page.  Our own proxies mark
+         * X-MD-Proxy and pass the real status in X-MD-Status. */
         if (tIndex >= 0 && !isMdProxy &&
             (resp.status >= 400 || buf.length === 0))
           throw new Error('HTTP ' + resp.status + ', ' +
@@ -206,9 +205,8 @@
           preferredProxy = tIndex;
           try { localStorage.setItem('mdbridge_proxy',
                   templates[tIndex]); } catch (e) {}
-        }
-        if (tIndex >= 0)
           log('fetched via ' + label + ' (' + buf.length + ' bytes)');
+        }
         var status = parseInt(resp.headers.get('x-md-status'), 10);
         return {
           status: isNaN(status) ? resp.status : status,
@@ -216,14 +214,73 @@
           finalUrl: tIndex < 0 ? (resp.url || url) : url,
           data: buf
         };
-      } catch (e) {
-        if (tIndex < 0 && host) directDeadHosts[host] = true;
-        var msg = (e && e.name === 'AbortError')
-          ? 'timeout' : String((e && e.message) || e);
-        failures.push(label + ': ' + msg);
-        log('fetch failed (' + label + '): ' + msg);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
+    function failMsg(att, e) {
+      var msg = (e && e.name === 'AbortError')
+        ? 'timeout' : String((e && e.message) || e);
+      log('fetch failed (' + att[1] + '): ' + msg);
+      return att[1] + ': ' + msg;
+    }
+    /* Race a wave of attempts: first success wins, losers are
+     * aborted.  Returns {ok:result} or {failures:[...]}. */
+    function raceWave(wave) {
+      return new Promise(function (resolve) {
+        if (!wave.length) { resolve({ failures: [] }); return; }
+        var registry = [], failures = [], left = wave.length, done = false;
+        wave.forEach(function (att, idx) {
+          attemptOnce(att, registry).then(function (r) {
+            if (done) return;
+            done = true;
+            registry.forEach(function (c) {
+              try { c.abort(); } catch (e) {}
+            });
+            resolve({ ok: r });
+          }, function (e) {
+            if (done) return; /* loser aborted by the winner */
+            failures[idx] = failMsg(att, e);
+            if (--left === 0 && !done)
+              resolve({ failures: failures.filter(Boolean) });
+          });
+        });
+      });
+    }
+
+    var failures = [];
+    var localAtt = attempts.filter(function (a) {
+      return a[2] >= 0 && !/^https?:\/\//i.test(templates[a[2]]);
+    });
+    var rest = attempts.filter(function (a) {
+      return localAtt.indexOf(a) < 0;
+    });
+    /* Local serve.py proxy first, alone: it is reliable and
+     * racing it against public proxies would waste both. */
+    if (localAtt.length) {
+      var lr = await raceWave(localAtt);
+      if (lr.ok) return lr.ok;
+      failures = failures.concat(lr.failures);
+    }
+    /* Wave 1: direct + first two public proxies in parallel
+     * (default corsproxy.site + corsproxy.link, both verified
+     * live 2026-12-28 for mai/baboo/abehiroshi + images).
+     * Wave 2: the remaining proxies.  Then wave 1 once more:
+     * a single timeout on a public proxy is usually transient,
+     * and the ROM is kept alive by WAIT lines meanwhile. */
+    var proxies = rest.filter(function (a) { return a[2] >= 0; });
+    var direct = rest.filter(function (a) { return a[2] < 0; });
+    var wave1 = direct.concat(proxies.slice(0, 2));
+    var wave2 = proxies.slice(2);
+    var rounds = [wave1, wave2, wave1];
+    for (var r = 0; r < rounds.length; r++) {
+      if (!rounds[r].length) continue;
+      if (r === 2) log('retrying proxies once: ' + url);
+      var res = await raceWave(rounds[r]);
+      if (res.ok) return res.ok;
+      failures = failures.concat(res.failures);
+    }
+    if (host && direct.length) directDeadHosts[host] = true;
     var err = new Error('all fetch attempts failed');
     err.attempts = failures;
     throw err;
